@@ -39,10 +39,13 @@
 #include <string>
 #include <sstream>
 #include <istream>
+#include <algorithm>
+#include <cctype>
 #include <unordered_map>
 #include <unordered_set>
 
 #include "FileMap.h"
+#include "CompileObserver.h"
 #include "Unicode.h"
 #include "Logger.h"
 #include "CrossPlatform.h"
@@ -205,7 +208,69 @@ static inline std::string concatOptionalPaths(const std::string& basePath, const
 	}
 }
 
-FileRecord::FileRecord() : fullpath(""), zip(NULL), findex(0) { }
+FileRecord::FileRecord() : fullpath(""), virtualPath(""), zip(NULL), findex(0) { }
+
+static bool pathContains(const std::string &path, std::string_view token) noexcept
+{
+	if (token.empty() || token.size() > path.size()) { return false; }
+	for (size_t i = 0; i <= path.size() - token.size(); ++i)
+	{
+		size_t j = 0;
+		for (; j < token.size(); ++j)
+		{
+			unsigned char c = static_cast<unsigned char>(path[i + j]);
+			if (c == '\\') { c = '/'; }
+			if (std::tolower(c) != static_cast<unsigned char>(token[j])) { break; }
+		}
+		if (j == token.size()) { return true; }
+	}
+	return false;
+}
+
+static std::string_view resourceSourceClass(const FileRecord &record) noexcept
+{
+	const std::string &path = record.fullpath;
+	if (pathContains(path, "/standard/xcom1/")) { return "standard/xcom1"; }
+	if (pathContains(path, "/standard/xcom2/")) { return "standard/xcom2"; }
+	if (pathContains(path, "synthetic")) { return "synthetic"; }
+	if (pathContains(path, "/user/mods/")) { return "user-mod"; }
+	if (pathContains(path, "/ufo/")) { return "original-ufo"; }
+	if (pathContains(path, "/tftd/")) { return "original-tftd"; }
+	if (pathContains(path, "/common/") || pathContains(path, "common.zip")) { return "common"; }
+	if (record.zip != NULL || pathContains(path, ".zip/")) { return "archive"; }
+	return "filesystem";
+}
+
+static void emitFileMapResourceEvent(std::string_view operation, std::string_view identity,
+									 std::string_view source, std::string_view outcome) noexcept
+{
+	if (!getCompileObserver()) { return; }
+	CompileEvent event;
+	event.kind = CompileEventKind::ResourceResolution;
+	event.phase = "file-map";
+	event.category = "resource";
+	event.operation = operation;
+	event.identity = identity;
+	event.source = source;
+	event.outcome = outcome;
+	emitCompileEvent(event);
+}
+
+static void emitFileRecordResourceEvent(std::string_view operation, const FileRecord &record,
+										std::string_view outcome) noexcept
+{
+	if (!getCompileObserver()) { return; }
+	emitFileMapResourceEvent(operation, record.virtualPath, resourceSourceClass(record), outcome);
+}
+
+static std::string appendVirtualPath(const std::string &folder, const std::string &entry)
+{
+	std::string path = folder;
+	while (!path.empty() && (path.back() == '/' || path.back() == '\\')) { path.pop_back(); }
+	if (!path.empty()) { path.push_back('/'); }
+	path += entry;
+	return path;
+}
 
 SDL_RWops *FileRecord::getRWops() const
 {
@@ -215,6 +280,7 @@ SDL_RWops *FileRecord::getRWops() const
 	} else {
 		rv = SDL_RWFromFile(fullpath.c_str(), "rb");
 	}
+	emitFileRecordResourceEvent("read", *this, rv ? "opened" : "open-failed");
 	if (!rv) { Log(LOG_ERROR) << "FileRecord::getRWops(): err=" << SDL_GetError(); }
 	return rv;
 }
@@ -258,16 +324,28 @@ SDL_RWops *FileRecord::getRWopsReadAll() const
 			}
 		}
 	}
+	emitFileRecordResourceEvent("read-all", *this, rv ? "opened" : "open-failed");
 	if (!rv) { Log(LOG_ERROR) << "FileRecord::getRWopsReadAll(): err=" << SDL_GetError(); }
 	return rv;
 }
 
 std::unique_ptr<std::istream> FileRecord::getIStream() const
 {
-	if (zip != NULL) {
-		return std::unique_ptr<std::istream>(new StreamData(getUnzippedData()));
-	} else {
-		return CrossPlatform::readFile(fullpath);
+	try
+	{
+		std::unique_ptr<std::istream> stream;
+		if (zip != NULL) {
+			stream.reset(new StreamData(getUnzippedData()));
+		} else {
+			stream = CrossPlatform::readFile(fullpath);
+		}
+		emitFileRecordResourceEvent("read-stream", *this, stream ? "opened" : "open-failed");
+		return stream;
+	}
+	catch (...)
+	{
+		emitFileRecordResourceEvent("read-stream", *this, "read-failed");
+		throw;
 	}
 }
 
@@ -290,10 +368,12 @@ YAML::YamlRootNodeReader FileRecord::getYAML() const
 	try
 	{
 		RawData data = zip != NULL ? getUnzippedData() : CrossPlatform::readFileRaw(fullpath);
+		emitFileRecordResourceEvent("read-yaml", *this, "opened");
 		return YAML::YamlRootNodeReader(data, fullpath);
 	}
 	catch(...)
 	{
+		emitFileRecordResourceEvent("read-yaml", *this, "read-failed");
 		Log(LOG_FATAL) << "Error loading file '" << fullpath << "'";
 		throw;
 	}
@@ -389,6 +469,7 @@ struct VFSLayer {
 
 	void insert(const std::string& relpath, FileRecord frec) {
 		auto crelpath = canonicalize(relpath);
+		frec.virtualPath = crelpath;
 
 		if (isRuleset(crelpath)) {
 			rulesets.push_back(frec);
@@ -1272,10 +1353,21 @@ std::string canonicalize(const std::string &in)
 	return ret;
 }
 bool fileExists(const std::string &relativeFilePath) {
-	return ( TheVFS.at(relativeFilePath) != NULL);
+	auto frec = TheVFS.at(relativeFilePath);
+	if (getCompileObserver())
+	{
+		emitFileMapResourceEvent("exists", frec ? frec->virtualPath : relativeFilePath,
+							 frec ? resourceSourceClass(*frec) : "", frec ? "exists" : "missing");
+	}
+	return frec != NULL;
 }
 const FileRecord *at(const std::string &relativeFilePath) {
 	auto frec = TheVFS.at(relativeFilePath);
+	if (getCompileObserver())
+	{
+		emitFileMapResourceEvent("resolve", frec ? frec->virtualPath : relativeFilePath,
+							 frec ? resourceSourceClass(*frec) : "", frec ? "resolved" : "missing");
+	}
 	if (frec == NULL) {
 		std::string fail = "FileRecord::at(" + relativeFilePath + "): requested file not found.";
 		Log(LOG_FATAL) << fail;
@@ -1304,13 +1396,78 @@ std::vector<YAML::YamlNodeReader> getAllYAML(const std::string& relativeFilePath
 	return at(relativeFilePath)->getAllYAML();
 }
 const std::vector<const FileRecord *> getSlice(const std::string &relativeFilePath) {
-	return TheVFS.get_slice(relativeFilePath);
+	auto slice = TheVFS.get_slice(relativeFilePath);
+	if (getCompileObserver())
+	{
+		for (const auto *record : slice)
+		{
+			if (record)
+			{
+				emitFileMapResourceEvent("slice", record->virtualPath, resourceSourceClass(*record), "resolved");
+			}
+			else
+			{
+				emitFileMapResourceEvent("slice", relativeFilePath, "vfs-layer", "missing");
+			}
+		}
+	}
+	return slice;
 }
 const NameSet &getVFolderContents(const std::string &relativePath) {
-	return TheVFS.ls(relativePath);
+	const auto &contents = TheVFS.ls(relativePath);
+	if (getCompileObserver())
+	{
+		try
+		{
+			std::vector<std::string> entries(contents.begin(), contents.end());
+			std::sort(entries.begin(), entries.end());
+			const auto folder = canonicalize(relativePath);
+			const auto count = "entries=" + std::to_string(entries.size());
+			emitFileMapResourceEvent("enumerate", folder, "merged-vfs", count);
+			for (const auto &entry : entries)
+			{
+				const auto path = appendVirtualPath(relativePath, entry);
+				const auto *record = TheVFS.at(path);
+				emitFileMapResourceEvent("enumerate-entry", canonicalize(path),
+									 record ? resourceSourceClass(*record) : "", record ? "available" : "missing");
+			}
+		}
+		catch (...)
+		{
+			markCompileObserverFailed();
+		}
+	}
+	return contents;
 }
 const NameSet &getVFolderContents(const std::string &relativePath, size_t level) {
-	return TheVFS.lslayer(relativePath, level);
+	const auto &contents = TheVFS.lslayer(relativePath, level);
+	if (getCompileObserver())
+	{
+		try
+		{
+			std::vector<std::string> entries(contents.begin(), contents.end());
+			std::sort(entries.begin(), entries.end());
+			const auto folder = canonicalize(relativePath);
+			const auto count = "entries=" + std::to_string(entries.size());
+			const auto requestedLayer = "vfs-layer-" + std::to_string(level);
+			emitFileMapResourceEvent("enumerate-layer", folder, requestedLayer, count);
+			for (const auto &entry : entries)
+			{
+				const auto path = appendVirtualPath(relativePath, entry);
+				const auto entrySlice = TheVFS.get_slice(path);
+				const auto layerIndex = entrySlice.empty() ? 0 : std::min(level, entrySlice.size() - 1);
+				const auto *record = entrySlice.empty() ? NULL : entrySlice[layerIndex];
+				const auto layerSource = "vfs-layer-" + std::to_string(layerIndex);
+				emitFileMapResourceEvent("enumerate-entry", canonicalize(path),
+									 record ? resourceSourceClass(*record) : layerSource, record ? "available" : "missing");
+			}
+		}
+		catch (...)
+		{
+			markCompileObserverFailed();
+		}
+	}
+	return contents;
 }
 template <typename T>
 NameSet _filterFiles(const T &files, const std::string &ext)

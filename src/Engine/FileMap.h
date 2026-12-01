@@ -40,6 +40,7 @@ namespace FileMap
 {
 	struct FileRecord {
 		std::string fullpath; 	// includes zip file name if any
+		std::string virtualPath;	// canonical path in the active VFS
 
 		void *zip; 				// borrowed reference/weakref. NOTNULL:
 		size_t findex;       	// file index in the zipfile.

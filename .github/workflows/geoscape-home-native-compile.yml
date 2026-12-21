@@ -1,0 +1,36 @@
+name: Geoscape home candidate native compile
+
+on:
+  push:
+    branches:
+      - rdte/geoscape-home-control-20261221
+    paths:
+      - 'src/Geoscape/GeoscapeState.cpp'
+      - 'src/Geoscape/GeoscapeState.h'
+      - '.github/workflows/geoscape-home-native-compile.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  native-candidate:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get -yq --no-install-suggests --no-install-recommends install libsdl1.2-dev libsdl-mixer1.2-dev libsdl-image1.2-dev libsdl-gfx1.2-dev zlib1g-dev libgl1-mesa-dev
+      - name: Configure and compile candidate engine
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_PACKAGE=OFF -DDEV_BUILD=OFF -DOPENXCOM_VERSION_GIT=-geoscape-home-candidate
+          cmake --build build --parallel 3 --target openxcom
+      - name: Report candidate build identity
+        run: |
+          git rev-parse HEAD
+          echo "Native candidate compiled; no gameplay, stock, WASM or publication qualification claimed."

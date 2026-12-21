@@ -51,7 +51,7 @@ private:
 	TextButton *_btnIntercept, *_btnBases, *_btnGraphs, *_btnUfopaedia, *_btnOptions, *_btnFunding;
 	TextButton *_timeSpeed;
 	TextButton *_btn5Secs, *_btn1Min, *_btn5Mins, *_btn30Mins, *_btn1Hour, *_btn1Day;
-	TextButton *_sideTop, *_sideBottom;
+	TextButton *_sideTop, *_sideBottom, *_btnCenterGlobe;
 	InteractiveSurface *_btnRotateLeft, *_btnRotateRight, *_btnRotateUp, *_btnRotateDown, *_btnZoomIn, *_btnZoomOut;
 	Text *_txtFunds, *_txtHour, *_txtHourSep, *_txtMin, *_txtMinSep, *_txtSec, *_txtWeekday, *_txtDay, *_txtMonth, *_txtYear;
 	Timer *_gameTimer, *_zoomInEffectTimer, *_zoomOutEffectTimer, *_dogfightStartTimer, *_dogfightTimer;
@@ -157,6 +157,8 @@ public:
 	void btnRotateDownPress(Action *action);
 	/// Handler for releasing the Rotate Down arrow.
 	void btnRotateDownRelease(Action *action);
+	/// Center on headquarters or reset to the neutral globe view.
+	void btnCenterGlobeClick(Action *action);
 	/// Handler for left-clicking the Zoom In icon.
 	void btnZoomInLeftClick(Action *action);
 	/// Handler for right-clicking the Zoom In icon.

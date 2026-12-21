@@ -175,6 +175,7 @@ GeoscapeState::GeoscapeState() : _pause(false), _zoomInEffectDone(false), _zoomO
 	_btnRotateRight = new InteractiveSurface(12, 10, screenWidth-37, screenHeight/2+76);
 	_btnRotateUp = new InteractiveSurface(13, 12, screenWidth-49, screenHeight/2+62);
 	_btnRotateDown = new InteractiveSurface(13, 12, screenWidth-49, screenHeight/2+87);
+	_btnCenterGlobe = new TextButton(12, 12, screenWidth-49, screenHeight/2+75);
 	_btnZoomIn = new InteractiveSurface(23, 23, screenWidth-25, screenHeight/2+56);
 	_btnZoomOut = new InteractiveSurface(13, 17, screenWidth-20, screenHeight/2+82);
 
@@ -238,6 +239,7 @@ GeoscapeState::GeoscapeState() : _pause(false), _zoomInEffectDone(false), _zoomO
 	add(_btnRotateRight);
 	add(_btnRotateUp);
 	add(_btnRotateDown);
+	add(_btnCenterGlobe, "button", "geoscape");
 	add(_btnZoomIn);
 	add(_btnZoomOut);
 
@@ -379,6 +381,11 @@ GeoscapeState::GeoscapeState() : _pause(false), _zoomInEffectDone(false), _zoomO
 	_btnRotateDown->onMouseRelease((ActionHandler)&GeoscapeState::btnRotateDownRelease);
 	_btnRotateDown->onKeyboardPress((ActionHandler)&GeoscapeState::btnRotateDownPress, Options::keyGeoDown);
 	_btnRotateDown->onKeyboardRelease((ActionHandler)&GeoscapeState::btnRotateDownRelease, Options::keyGeoDown);
+
+	_btnCenterGlobe->initText(_game->getMod()->getFont("FONT_GEO_BIG"), _game->getMod()->getFont("FONT_GEO_SMALL"), _game->getLanguage());
+	_btnCenterGlobe->setText("H");
+	_btnCenterGlobe->onMouseClick((ActionHandler)&GeoscapeState::btnCenterGlobeClick, SDL_BUTTON_LEFT);
+	_btnCenterGlobe->setGeoscapeButton(true);
 
 	_btnZoomIn->onMouseClick((ActionHandler)&GeoscapeState::btnZoomInLeftClick, SDL_BUTTON_LEFT);
 	_btnZoomIn->onMouseClick((ActionHandler)&GeoscapeState::btnZoomInRightClick, SDL_BUTTON_RIGHT);
@@ -3241,6 +3248,29 @@ void GeoscapeState::btnRotateDownPress(Action *)
 void GeoscapeState::btnRotateDownRelease(Action *)
 {
 	_globe->rotateStopLat();
+}
+
+/**
+ * Returns the globe to the headquarters (first established base), or the
+ * default world view when no headquarters exists.
+ */
+void GeoscapeState::btnCenterGlobeClick(Action *)
+{
+	if (buttonsDisabled())
+	{
+		return;
+	}
+	_globe->rotateStop();
+	const auto *bases = _game->getSavedGame()->getBases();
+	if (!bases->empty() && !bases->front()->getName().empty())
+	{
+		_globe->center(bases->front()->getLongitude(), bases->front()->getLatitude());
+	}
+	else
+	{
+		_globe->center(0.0, 0.0);
+		_globe->zoomMin();
+	}
 }
 
 /**

@@ -1,5 +1,8 @@
 # OpenXcom [![Workflow Status][workflow-badge]][actions-url]
 
+> **Provenance:** Mirror/fork of OpenXcom Extended (OXCE) 8.6.5 — copied from upstream https://github.com/MeridianOXC/OpenXcom (itself based on https://github.com/OpenXcom/OpenXcom), GPL-3.0, pinned for local mod work. No original engine work lives here.
+> Unofficial fan project — not affiliated with or endorsed by the OpenXcom or OXCE projects.
+
 [workflow-badge]: https://github.com/OpenXcom/OpenXcom/workflows/ci/badge.svg
 [actions-url]: https://github.com/OpenXcom/OpenXcom/actions
 
